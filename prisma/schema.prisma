@@ -1,0 +1,260 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  EDITOR
+  VIEWER
+}
+
+enum VideoStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum AIProvider {
+  SELF_HOSTED
+  OPENAI
+  ELEVENLABS
+  REPLICATE
+  HUGGINGFACE
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  password      String
+  name          String?
+  role          UserRole  @default(VIEWER)
+  image         String?
+  emailVerified DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  projects      Project[]
+  videos        Video[]
+  accounts      Account[]
+  sessions      Session[]
+
+  @@index([email])
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Project {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  userId      String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  videos      Video[]
+
+  @@index([userId])
+}
+
+model Video {
+  id              String      @id @default(cuid())
+  title           String
+  description     String?
+  prompt          String      @db.Text
+  script          String?     @db.Text
+  status          VideoStatus @default(PENDING)
+  duration        Int?        // in seconds
+  thumbnailUrl    String?
+  videoUrl        String?
+  errorMessage    String?     @db.Text
+
+  // Video settings
+  resolution      String      @default("1080p") // 1080p, 720p, 480p
+  fps             Int         @default(30)
+  aspectRatio     String      @default("16:9") // 16:9, 9:16, 1:1
+
+  // AI Provider Configuration
+  ttsProvider     AIProvider  @default(SELF_HOSTED)
+  scriptProvider  AIProvider  @default(SELF_HOSTED)
+  imageProvider   AIProvider  @default(SELF_HOSTED)
+  videoProvider   AIProvider  @default(SELF_HOSTED)
+
+  userId          String
+  projectId       String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project         Project?    @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  scenes          Scene[]
+  assets          Asset[]
+  schedules       SocialMediaSchedule[]
+
+  @@index([userId])
+  @@index([projectId])
+  @@index([status])
+}
+
+model Scene {
+  id              String   @id @default(cuid())
+  videoId         String
+  order           Int
+  duration        Int      // in seconds
+  text            String?  @db.Text
+  voiceover       String?  // URL to generated audio
+
+  // Scene type: IMAGE, VIDEO, AVATAR, TEXT
+  type            String   @default("IMAGE")
+
+  // Media sources
+  imageUrl        String?
+  videoUrl        String?
+
+  // Text overlay settings
+  textOverlay     String?  @db.Text
+  textPosition    String?  @default("center") // top, center, bottom
+  textStyle       Json?    // Font, size, color, etc.
+
+  // Transition settings
+  transition      String?  @default("fade") // fade, slide, zoom, etc.
+  transitionDuration Int   @default(500) // in milliseconds
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  video           Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([videoId, order])
+}
+
+model Asset {
+  id          String   @id @default(cuid())
+  videoId     String
+  type        String   // IMAGE, VIDEO, AUDIO, FONT
+  source      String   // UPLOAD, PEXELS, PIXABAY, UNSPLASH, GENERATED
+  url         String
+  metadata    Json?    // Additional data like dimensions, duration, etc.
+  createdAt   DateTime @default(now())
+
+  video       Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([videoId])
+}
+
+model SocialMediaSchedule {
+  id            String   @id @default(cuid())
+  videoId       String
+  platform      String   // YOUTUBE, TIKTOK, INSTAGRAM, TWITTER, FACEBOOK
+  scheduledFor  DateTime
+  posted        Boolean  @default(false)
+  postedAt      DateTime?
+  postUrl       String?
+  errorMessage  String?  @db.Text
+
+  // Platform-specific settings
+  title         String?
+  description   String?  @db.Text
+  tags          String[] // Array of tags/hashtags
+  visibility    String?  @default("public") // public, private, unlisted
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  video         Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([videoId])
+  @@index([scheduledFor])
+  @@index([posted])
+}
+
+model AIModelConfig {
+  id              String   @id @default(cuid())
+  provider        AIProvider
+  modelType       String   // TTS, LLM, IMAGE, VIDEO, STT, AVATAR
+  modelName       String
+  endpoint        String?  // For self-hosted models
+  apiKey          String?  // Encrypted API key for paid providers
+  isActive        Boolean  @default(true)
+  priority        Int      @default(0) // Higher priority = preferred when multiple options available
+  config          Json?    // Model-specific configuration
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([provider, modelType, modelName])
+  @@index([modelType, isActive])
+}
+
+model JobQueue {
+  id            String   @id @default(cuid())
+  jobId         String   @unique // BullMQ job ID
+  videoId       String?
+  type          String   // SCRIPT_GENERATION, TTS, IMAGE_GENERATION, VIDEO_GENERATION, etc.
+  status        String   // WAITING, ACTIVE, COMPLETED, FAILED, DELAYED
+  progress      Int      @default(0) // 0-100
+  data          Json?    // Job input data
+  result        Json?    // Job result data
+  errorMessage  String?  @db.Text
+  attempts      Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([videoId])
+  @@index([type, status])
+}
+
+model SystemSettings {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String   @db.Text
+  category  String   // GENERAL, AI, STORAGE, SOCIAL_MEDIA
+  updatedAt DateTime @updatedAt
+
+  @@index([category])
+}

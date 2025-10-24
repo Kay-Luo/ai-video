@@ -1,0 +1,168 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:16-alpine
+    container_name: ai-video-postgres
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: ai_video
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis
+  redis:
+    image: redis:7-alpine
+    container_name: ai-video-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Ollama (Llama 3 for script generation)
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ai-video-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  # Stable Diffusion WebUI (Image Generation)
+  stable-diffusion:
+    image: universonic/stable-diffusion-webui:latest
+    container_name: ai-video-stable-diffusion
+    ports:
+      - "7860:7860"
+    volumes:
+      - sd_models:/app/models
+      - sd_outputs:/app/outputs
+    environment:
+      - CLI_ARGS=--api --listen --xformers
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  # Bark TTS (Text-to-Speech)
+  bark-tts:
+    build:
+      context: ./docker/bark-tts
+      dockerfile: Dockerfile
+    container_name: ai-video-bark-tts
+    ports:
+      - "8000:8000"
+    volumes:
+      - bark_models:/app/models
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  # Whisper (Speech-to-Text)
+  whisper:
+    build:
+      context: ./docker/whisper
+      dockerfile: Dockerfile
+    container_name: ai-video-whisper
+    ports:
+      - "8001:8001"
+    volumes:
+      - whisper_models:/app/models
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  # SadTalker (AI Avatar)
+  sadtalker:
+    build:
+      context: ./docker/sadtalker
+      dockerfile: Dockerfile
+    container_name: ai-video-sadtalker
+    ports:
+      - "8002:8002"
+    volumes:
+      - sadtalker_checkpoints:/app/checkpoints
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  # YOLO (Object Detection)
+  yolo:
+    build:
+      context: ./docker/yolo
+      dockerfile: Dockerfile
+    container_name: ai-video-yolo
+    ports:
+      - "8003:8003"
+    volumes:
+      - yolo_models:/app/models
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  # rembg (Background Removal)
+  rembg:
+    build:
+      context: ./docker/rembg
+      dockerfile: Dockerfile
+    container_name: ai-video-rembg
+    ports:
+      - "8004:8004"
+    volumes:
+      - rembg_models:/app/models
+
+volumes:
+  postgres_data:
+  redis_data:
+  ollama_data:
+  sd_models:
+  sd_outputs:
+  bark_models:
+  whisper_models:
+  sadtalker_checkpoints:
+  yolo_models:
+  rembg_models:
+
+networks:
+  default:
+    name: ai-video-network
